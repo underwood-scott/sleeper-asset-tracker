@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Asset Tracer · Sleeper</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #ffffff; --ink: #16181d; --muted: #6b7280; --line: #e4e7ec;
+    --accent: #0f766e; --accent-soft: #e6f4f2; --pick: #7c3aed; --pick-soft: #f1ebfe;
+    --warn: #b45309;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1115; --card: #171a21; --ink: #e8eaee; --muted: #9aa3b2; --line: #272c36;
+      --accent: #2dd4bf; --accent-soft: #10302d; --pick: #b79cff; --pick-soft: #2a2140;
+      --warn: #f59e0b;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  header { padding: 18px 16px 8px; max-width: 760px; margin: 0 auto; }
+  h1 { font-size: 20px; margin: 0; }
+  .sub { color: var(--muted); font-size: 13px; }
+  main { max-width: 760px; margin: 0 auto; padding: 0 12px 60px; }
+  nav { display: flex; gap: 6px; margin: 12px 0; }
+  nav button { flex: 1; padding: 9px 0; border: 1px solid var(--line); background: var(--card);
+               color: var(--ink); border-radius: 10px; font-size: 14px; cursor: pointer; }
+  nav button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .panel { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin-bottom: 12px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  input, select { font: inherit; padding: 9px 10px; border-radius: 8px; border: 1px solid var(--line);
+                  background: var(--bg); color: var(--ink); min-width: 0; }
+  input { flex: 1 1 240px; }
+  select { flex: 1 1 90px; }
+  .btn { padding: 9px 14px; border-radius: 8px; border: 0; background: var(--accent); color: #fff; font: inherit; cursor: pointer; }
+  .result h2 { margin: 4px 0 2px; font-size: 20px; }
+  .now { color: var(--muted); margin-bottom: 10px; }
+  .now b { color: var(--ink); }
+  .section { margin: 18px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted);
+             display: flex; align-items: center; gap: 8px; }
+  .section::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+  .ev { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin: 8px 0; }
+  .ev .top { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .ev .what { font-weight: 600; }
+  .ev .date { color: var(--muted); font-size: 13px; white-space: nowrap; }
+  .kv { display: grid; grid-template-columns: 92px 1fr; gap: 2px 10px; margin-top: 8px; font-size: 14px; }
+  .kv .k { color: var(--muted); }
+  .kv ul { list-style: none; margin: 0; padding: 0; }
+  .kv li { padding: 1px 0; }
+  a.asset { color: var(--ink); text-decoration: none; border-bottom: 1px dotted var(--muted); }
+  a.asset:hover { color: var(--accent); }
+  .pk { display: inline-block; font-size: 12px; padding: 0 6px; border-radius: 6px; background: var(--pick-soft); color: var(--pick); margin-right: 4px; }
+  .became { color: var(--accent); }
+  .tag { font-size: 12px; color: var(--muted); }
+  .note { color: var(--muted); font-size: 13px; margin-top: 6px; }
+  .empty { color: var(--muted); padding: 6px 2px; }
+  .status { color: var(--muted); padding: 20px 4px; }
+  .err { color: var(--warn); }
+  .share { float: right; font-size: 13px; background: none; border: 1px solid var(--line); color: var(--muted);
+           border-radius: 8px; padding: 4px 10px; cursor: pointer; }
+  .side { margin-top: 6px; }
+  .side .who { font-weight: 600; font-size: 14px; }
+  .side ul { margin: 2px 0 0; padding-left: 16px; font-size: 14px; }
+  footer { text-align: center; color: var(--muted); font-size: 12px; padding: 20px; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">Asset Tracer</h1>
+  <div class="sub" id="sub">Loading league…</div>
+</header>
+<main>
+  <nav>
+    <button data-tab="player" class="on">Player</button>
+    <button data-tab="pick">Pick</button>
+    <button data-tab="trades">All trades</button>
+  </nav>
+
+  <div class="panel" id="ctl-player">
+    <div class="row">
+      <input id="q" list="plist" placeholder="Search a player…" autocomplete="off">
+      <datalist id="plist"></datalist>
+      <button class="btn" id="go-player">Trace</button>
+    </div>
+  </div>
+  <div class="panel" id="ctl-pick" hidden>
+    <div class="row">
+      <select id="pk-season"></select>
+      <select id="pk-round"></select>
+      <select id="pk-team"></select>
+      <button class="btn" id="go-pick">Trace</button>
+    </div>
+    <div class="note">Pick = season, round, and the team that originally owned it.</div>
+  </div>
+  <div class="panel" id="ctl-trades" hidden>
+    <div class="row">
+      <select id="tr-team"><option value="">All teams</option></select>
+      <select id="tr-season"><option value="">All seasons</option></select>
+    </div>
+  </div>
+
+  <div id="out"><div class="status">Loading league history from Sleeper…</div></div>
+</main>
+<footer>Data from the public Sleeper API. Tap any player or pick to trace it.</footer>
+
+<script>
+// ------------------------------------------------------------------------- //
+// Config
+// ------------------------------------------------------------------------- //
+const DEFAULT_LEAGUE = "1312156017445830656";
+const LEAGUE_ID = new URLSearchParams(location.search).get("league") || DEFAULT_LEAGUE;
+const API = "https://api.sleeper.app/v1";
+const MAX_WEEK = 18;
+const CACHE_VER = "v1";
+
+// ------------------------------------------------------------------------- //
+// Fetch helpers
+// ------------------------------------------------------------------------- //
+async function get(path) {
+  for (let i = 0; i < 4; i++) {
+    const r = await fetch(API + path);
+    if (r.status === 404) return null;
+    if (r.status === 429) { await new Promise(res => setTimeout(res, 2000 * (i + 1))); continue; }
+    if (!r.ok) throw new Error(`${r.status} on ${path}`);
+    const txt = await r.text();
+    return txt ? JSON.parse(txt) : null;
+  }
+  throw new Error("Rate limited by Sleeper; try again in a minute.");
+}
+
+async function pool(items, n, fn) {
+  const out = new Array(items.length); let i = 0;
+  await Promise.all(Array.from({ length: n }, async () => {
+    while (i < items.length) { const k = i++; out[k] = await fn(items[k]); }
+  }));
+  return out;
+}
+
+const store = {
+  get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* quota: skip */ } },
+};
+
+const KEEP_TXN = ["transaction_id","type","status","leg","status_updated","created","roster_ids",
+                  "adds","drops","draft_picks","waiver_budget","settings"];
+const slimTxn = t => Object.fromEntries(KEEP_TXN.filter(k => k in t).map(k => [k, t[k]]));
+const slimPick = p => ({ round: p.round, draft_slot: p.draft_slot, pick_no: p.pick_no,
+                         player_id: p.player_id, roster_id: p.roster_id });
+
+async function loadSeason(lid, status) {
+  const ck = `st:${CACHE_VER}:season:${lid}`;
+  const cached = status === "complete" ? store.get(ck) : null;
+  if (cached) return cached;
+  const [league, users, rosters, drafts, traded] = await Promise.all([
+    get(`/league/${lid}`), get(`/league/${lid}/users`), get(`/league/${lid}/rosters`),
+    get(`/league/${lid}/drafts`), get(`/league/${lid}/traded_picks`)]);
+  const weeks = await pool([...Array(MAX_WEEK + 1).keys()], 8, w => get(`/league/${lid}/transactions/${w}`));
+  const fullDrafts = await pool(drafts || [], 4, async d => {
+    const [full, picks] = await Promise.all([get(`/draft/${d.draft_id}`), get(`/draft/${d.draft_id}/picks`)]);
+    const f = full || d;
+    return { season: f.season, type: f.type, start_time: f.start_time,
+             rounds: (f.settings || {}).rounds, slot_to_roster_id: f.slot_to_roster_id,
+             picks: (picks || []).map(slimPick) };
+  });
+  const s = {
+    league: { league_id: league.league_id, name: league.name, season: league.season, status: league.status,
+              previous_league_id: league.previous_league_id, total_rosters: league.total_rosters },
+    users: (users || []).map(u => ({ user_id: u.user_id, display_name: u.display_name })),
+    rosters: (rosters || []).map(r => ({ roster_id: r.roster_id, owner_id: r.owner_id, players: r.players })),
+    txns: weeks.flat().filter(Boolean).map(slimTxn),
+    drafts: fullDrafts, traded_picks: traded || [],
+  };
+  if (league.status === "complete") store.set(ck, s);
+  return s;
+}
+
+async function crawl(leagueId, progress) {
+  const seasons = [];
+  let lid = leagueId, first = true;
+  while (lid && lid !== "0") {
+    // cheap call to learn status / prev id (cached seasons skip it)
+    const ck = `st:${CACHE_VER}:season:${lid}`;
+    let s = store.get(ck);
+    if (!s) {
+      const lg = await get(`/league/${lid}`);
+      if (!lg) break;
+      progress(`Loading ${lg.season} season…`);
+      s = await loadSeason(lid, first ? "live" : lg.status);
+    }
+    seasons.push(s);
+    lid = s.league.previous_league_id;
+    first = false;
+  }
+  return seasons.reverse();
+}
+
+async function loadPlayers() {
+  const ck = `st:${CACHE_VER}:players`;
+  const c = store.get(ck);
+  if (c && Date.now() - c.t < 86400e3) return c.p;
+  const raw = await get("/players/nfl");
+  const p = {};
+  for (const [id, x] of Object.entries(raw || {}))
+    p[id] = [x.full_name || [x.first_name, x.last_name].filter(Boolean).join(" ") || id, x.position || "", x.team || ""];
+  store.set(ck, { t: Date.now(), p });
+  return p;
+}
+
+// ------------------------------------------------------------------------- //
+// Index
+// ------------------------------------------------------------------------- //
+const ORD = { 1: "1st", 2: "2nd", 3: "3rd" };
+const ordinal = n => ORD[n] || `${n}th`;
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmtDate = ms => ms ? new Date(ms).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : "?";
+const ts = t => t.status_updated || t.created || 0;
+const pkey = dp => `${dp.season}-${dp.round}-${dp.roster_id}`;
+
+class League {
+  constructor(seasons, players) {
+    this.seasons = seasons; this.players = players;
+    this.latest = String(seasons.at(-1).league.season);
+    this.nTeams = seasons.at(-1).league.total_rosters || 12;
+    this.owner = new Map(); this.playerEvents = new Map(); this.pickEvents = new Map();
+    this.pickResult = new Map(); this.draftedFrom = new Map(); this.trades = [];
+    this.currentPickOwner = new Map(); this.currentRoster = new Map();
+    this.build();
+  }
+  push(map, k, v) { (map.get(k) || map.set(k, []).get(k)).push(v); }
+
+  build() {
+    for (const s of this.seasons) {
+      const season = String(s.league.season);
+      const um = new Map(s.users.map(u => [u.user_id, u]));
+      for (const r of s.rosters)
+        this.owner.set(`${season}:${r.roster_id}`, (um.get(r.owner_id) || {}).display_name || `Roster ${r.roster_id}`);
+    }
+    for (const r of this.seasons.at(-1).rosters)
+      for (const pid of r.players || []) this.currentRoster.set(String(pid), r.roster_id);
+
+    for (const s of this.seasons) {
+      const season = String(s.league.season);
+      const seen = new Set();
+      for (const t of [...s.txns].sort((a, b) => ts(a) - ts(b))) {
+        if (t.status !== "complete" || seen.has(t.transaction_id)) continue;
+        seen.add(t.transaction_id);
+        t._season = season;
+        const pids = new Set([...Object.keys(t.adds || {}), ...Object.keys(t.drops || {})]);
+        for (const pid of pids) this.push(this.playerEvents, pid, t);
+        for (const dp of t.draft_picks || []) this.push(this.pickEvents, pkey(dp), t);
+        if (t.type === "trade") this.trades.push(t);
+      }
+      // a restarted draft leaves a small orphan draft; let the biggest one win
+      for (const d of [...s.drafts].sort((a, b) => a.picks.length - b.picks.length)) {
+        const dseason = String(d.season || season);
+        const s2r = {};
+        for (const [k, v] of Object.entries(d.slot_to_roster_id || {})) if (k && v != null) s2r[+k] = +v;
+        const startup = d.type === "snake" && (d.rounds || 0) > 6;
+        for (const p of d.picks) {
+          const orig = s2r[p.draft_slot];
+          if (orig == null) continue;
+          const key = `${dseason}-${p.round}-${orig}`;
+          this.pickResult.set(key, { ...p, _time: d.start_time || 0, _startup: startup, _season: dseason });
+          if (p.player_id) this.draftedFrom.set(String(p.player_id), key);
+        }
+      }
+    }
+    for (const tp of this.seasons.at(-1).traded_picks) this.currentPickOwner.set(pkey(tp), tp.owner_id);
+  }
+
+  team(rid, season) {
+    if (rid == null) return "?";
+    return this.owner.get(`${season ?? this.latest}:${rid}`) || this.owner.get(`${this.latest}:${rid}`) || `Roster ${rid}`;
+  }
+  pinfo(pid) { return this.players[pid] || [`Player ${pid}`, "", ""]; }
+  slot(p) {
+    const within = p.pick_no ? p.pick_no - (p.round - 1) * this.nTeams : p.draft_slot;
+    return within ? `${p.round}.${String(within).padStart(2, "0")}` : `Rd ${p.round}`;
+  }
+
+  // ---- HTML for assets ----
+  playerHTML(pid) {
+    const [name, pos, tm] = this.pinfo(pid);
+    const meta = [pos, tm].filter(Boolean).join(" ");
+    return `<a class="asset" href="#player=${esc(pid)}">${esc(name)}</a>${meta ? ` <span class="tag">${esc(meta)}</span>` : ""}`;
+  }
+  pickHTML(key, withResult = true) {
+    const [season, rnd, orig] = key.split("-");
+    let h = `<span class="pk">pick</span><a class="asset" href="#pick=${key}">${season} ${ordinal(+rnd)}</a> <span class="tag">(${esc(this.team(orig, season))})</span>`;
+    const res = this.pickResult.get(key);
+    if (withResult && res && res.player_id)
+      h += ` <span class="became">→ ${esc(this.pinfo(res.player_id)[0])} <span class="tag">${this.slot(res)}</span></span>`;
+    return h;
+  }
+  pickText(key) {
+    const [season, rnd, orig] = key.split("-");
+    return `${season} ${ordinal(+rnd)} (${this.team(orig, season)})`;
+  }
+
+  // ---- trade sides: rid -> {got:[{sort,html,id}], gave:[...]} ----
+  sides(t) {
+    const out = new Map();
+    const side = r => out.get(r) || out.set(r, { got: [], gave: [] }).get(r);
+    for (const r of t.roster_ids || []) side(r);
+    const adds = t.adds || {}, drops = t.drops || {};
+    for (const [pid, to] of Object.entries(adds)) {
+      const item = { sort: [0, 0, 0], html: this.playerHTML(pid), id: "p" + pid };
+      side(to).got.push(item);
+      if (drops[pid] != null) side(drops[pid]).gave.push(item);
+    }
+    for (const dp of t.draft_picks || []) {
+      const key = pkey(dp);
+      const item = { sort: [1, +dp.season, +dp.round], html: this.pickHTML(key), id: "k" + key };
+      side(dp.owner_id).got.push(item); side(dp.previous_owner_id).gave.push(item);
+    }
+    for (const w of t.waiver_budget || []) {
+      const item = { sort: [2, 0, 0], html: `$${w.amount} FAAB`, id: "f" };
+      side(w.receiver).got.push(item); side(w.sender).gave.push(item);
+    }
+    const cmp = (a, b) => a.sort[0] - b.sort[0] || a.sort[1] - b.sort[1] || a.sort[2] - b.sort[2];
+    for (const v of out.values()) { v.got.sort(cmp); v.gave.sort(cmp); }
+    return out;
+  }
+  list(items) {
+    return items.length ? `<ul>${items.map(i => `<li>${i.html}</li>`).join("")}</ul>` : `<span class="tag">nothing</span>`;
+  }
+
+  // ---- one event from an asset's point of view ----
+  eventHTML(t, fr, to, selfId) {
+    const s = t._season, date = fmtDate(ts(t));
+    const card = (what, body = "") =>
+      `<div class="ev"><div class="top"><span class="what">${what}</span><span class="date">${date}</span></div>${body}</div>`;
+    if (t.type === "trade") {
+      const sd = this.sides(t);
+      const forItems = (sd.get(to) || { gave: [] }).gave;
+      const withItems = (sd.get(fr) || { gave: [] }).gave.filter(i => i.id !== selfId);
+      let body = `<div class="kv"><span class="k">For</span>${this.list(forItems)}`;
+      if (withItems.length) body += `<span class="k">Packaged with</span>${this.list(withItems)}`;
+      body += `</div>`;
+      if (sd.size > 2) {
+        const others = [...sd.keys()].filter(r => r !== fr && r !== to).map(r => esc(this.team(r, s)));
+        body += `<div class="note">Multi-team trade, also involved ${others.join(", ")}</div>`;
+      }
+      return card(`Traded ${esc(this.team(fr, s))} → ${esc(this.team(to, s))}`, body);
+    }
+    if (t.type === "commissioner")
+      return card(to != null ? `Commissioner moved to ${esc(this.team(to, s))}` : `Commissioner removed from ${esc(this.team(fr, s))}`);
+    const bid = (t.settings || {}).waiver_bid;
+    if (to != null) {
+      const how = t.type === "waiver" ? "Waiver claim" : "Free agent pickup";
+      return card(`${how} by ${esc(this.team(to, s))}${t.type === "waiver" && bid != null ? ` ($${bid})` : ""}`);
+    }
+    return card(`Dropped by ${esc(this.team(fr, s))}`);
+  }
+  draftedHTML(key) {
+    const p = this.pickResult.get(key);
+    const who = esc(this.team(p.roster_id || key.split("-")[2], p._season));
+    return `<div class="ev"><div class="top"><span class="what">${p._startup ? "Startup draft" : "Drafted"} ${this.slot(p)} by ${who}</span><span class="date">${fmtDate(p._time)}</span></div></div>`;
+  }
+
+  pickSection(key) {
+    const evs = this.pickEvents.get(key) || [];
+    let h = `<div class="section">As the ${esc(this.pickText(key))} pick</div>`;
+    if (!evs.length) h += `<div class="empty">Never traded.</div>`;
+    for (const t of evs) {
+      const dp = t.draft_picks.find(d => pkey(d) === key);
+      h += this.eventHTML(t, dp.previous_owner_id, dp.owner_id, "k" + key);
+    }
+    return h;
+  }
+  playerSection(pid) {
+    let h = `<div class="section">As a player</div>`;
+    const key = this.draftedFrom.get(pid);
+    let evs = this.playerEvents.get(pid) || [];
+    if (key) {
+      h += this.draftedHTML(key);
+      const dt = this.pickResult.get(key)._time;
+      // restarted drafts show up as a commissioner drop just before the real draft
+      evs = evs.filter(t => !(t.type === "commissioner" && !(t.adds || {})[pid] && dt - ts(t) >= 0 && dt - ts(t) < 3 * 864e5));
+    }
+    for (const t of evs) h += this.eventHTML(t, (t.drops || {})[pid], (t.adds || {})[pid], "p" + pid);
+    if (!key && !evs.length) h += `<div class="empty">No transactions.</div>`;
+    return h;
+  }
+  nowHTML(pid) {
+    const r = this.currentRoster.get(pid);
+    return r ? `Now on <b>${esc(this.team(r))}</b>` : "Currently a free agent";
+  }
+
+  traceGroups(pid) {
+    const [name, pos, tm] = this.pinfo(pid);
+    let h = `<h2>${esc(name)}</h2><div class="now">${esc([pos, tm].filter(Boolean).join(" · "))}${pos || tm ? " — " : ""}${this.nowHTML(pid)}</div>`;
+    const key = this.draftedFrom.get(pid);
+    if (key && !this.pickResult.get(key)._startup) h += this.pickSection(key);
+    return h + this.playerSection(pid);
+  }
+  tracePick(key) {
+    const res = this.pickResult.get(key);
+    let h = `<h2>${esc(this.pickText(key))}</h2>`;
+    if (res && res.player_id) {
+      const pid = String(res.player_id);
+      h += `<div class="now">Became ${this.playerHTML(pid)} at ${this.slot(res)} — ${this.nowHTML(pid)}</div>`;
+      h += this.pickSection(key) + this.playerSection(pid);
+    } else {
+      const owner = this.currentPickOwner.get(key) ?? +key.split("-")[2];
+      h += `<div class="now">Not used yet — owned by <b>${esc(this.team(owner))}</b></div>` + this.pickSection(key);
+    }
+    return h;
+  }
+  tradesHTML(rid, season) {
+    let ts_ = [...this.trades].reverse();
+    if (season) ts_ = ts_.filter(t => t._season === season);
+    if (rid) ts_ = ts_.filter(t => (t.roster_ids || []).includes(+rid));
+    if (!ts_.length) return `<div class="empty">No trades.</div>`;
+    return `<div class="tag" style="margin:4px 2px">${ts_.length} trades</div>` + ts_.map(t => {
+      const s = t._season;
+      const sides = [...this.sides(t)].map(([r, v]) =>
+        `<div class="side"><div class="who">${esc(this.team(r, s))} gets</div>${v.got.length ? `<ul>${v.got.map(i => `<li>${i.html}</li>`).join("")}</ul>` : `<div class="tag">nothing</div>`}</div>`).join("");
+      return `<div class="ev"><div class="top"><span class="what">Trade</span><span class="date">${fmtDate(ts(t))} · ${s} wk ${t.leg ?? "?"}</span></div>${sides}</div>`;
+    }).join("");
+  }
+}
+
+// ------------------------------------------------------------------------- //
+// UI
+// ------------------------------------------------------------------------- //
+let L = null;
+const $ = id => document.getElementById(id);
+const out = $("out");
+const nameToId = new Map();
+
+function setTab(tab) {
+  document.querySelectorAll("nav button").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
+  for (const t of ["player", "pick", "trades"]) $("ctl-" + t).hidden = t !== tab;
+}
+function shareBtn() {
+  return `<button class="share" onclick="navigator.clipboard.writeText(location.href).then(()=>{this.textContent='Link copied'})">Copy link</button>`;
+}
+function route() {
+  if (!L) return;
+  const h = decodeURIComponent(location.hash.slice(1));
+  const [k, v] = h.split("=");
+  if (k === "player" && v) {
+    setTab("player"); $("q").value = L.pinfo(v)[0];
+    out.innerHTML = `<div class="result">${shareBtn()}${L.traceGroups(v)}</div>`;
+  } else if (k === "pick" && v) {
+    setTab("pick");
+    const [s, r, o] = v.split("-");
+    $("pk-season").value = s; $("pk-round").value = r; $("pk-team").value = o;
+    out.innerHTML = `<div class="result">${shareBtn()}${L.tracePick(v)}</div>`;
+  } else if (k === "trades") {
+    setTab("trades");
+    const [rid, season] = (v || "").split("-");
+    $("tr-team").value = rid || ""; $("tr-season").value = season || "";
+    out.innerHTML = L.tradesHTML(rid, season);
+  } else {
+    out.innerHTML = `<div class="empty">Search for a player, pick a draft pick, or browse all trades. Every player and pick is tappable.</div>`;
+  }
+  window.scrollTo(0, 0);
+}
+
+function populate() {
+  // players that ever touched this league
+  const ids = new Set([...L.playerEvents.keys(), ...L.draftedFrom.keys(), ...L.currentRoster.keys()]);
+  const opts = [];
+  for (const id of ids) {
+    const [name, pos, tm] = L.pinfo(id);
+    const label = `${name}${pos ? ` (${[pos, tm].filter(Boolean).join(" ")})` : ""}`;
+    nameToId.set(label.toLowerCase(), id); nameToId.set(name.toLowerCase(), nameToId.get(name.toLowerCase()) || id);
+    opts.push(label);
+  }
+  opts.sort();
+  $("plist").innerHTML = opts.map(o => `<option value="${esc(o)}">`).join("");
+
+  const seasons = new Set(L.seasons.map(s => String(s.league.season)));
+  for (const k of L.pickEvents.keys()) seasons.add(k.split("-")[0]);
+  const sl = [...seasons].sort();
+  $("pk-season").innerHTML = sl.map(s => `<option>${s}</option>`).join("");
+  $("pk-season").value = String(+L.latest + 1);
+  $("pk-round").innerHTML = [1, 2, 3, 4, 5].map(r => `<option value="${r}">${ordinal(r)} round</option>`).join("");
+  const rids = L.seasons.at(-1).rosters.map(r => r.roster_id).sort((a, b) => L.team(a).localeCompare(L.team(b)));
+  const teamOpts = rids.map(r => `<option value="${r}">${esc(L.team(r))}</option>`).join("");
+  $("pk-team").innerHTML = teamOpts;
+  $("tr-team").innerHTML = `<option value="">All teams</option>` + teamOpts;
+  $("tr-season").innerHTML = `<option value="">All seasons</option>` +
+    L.seasons.map(s => `<option>${s.league.season}</option>`).reverse().join("");
+}
+
+function tracePlayerFromInput() {
+  const v = $("q").value.trim().toLowerCase();
+  if (!v) return;
+  let id = nameToId.get(v);
+  if (!id) {
+    const hits = [...nameToId.entries()].filter(([n]) => n.includes(v));
+    const uniq = [...new Set(hits.map(h => h[1]))];
+    if (uniq.length === 1) id = uniq[0];
+    else { out.innerHTML = `<div class="empty">${uniq.length ? "Several matches — pick one from the list:" : "No player by that name has been in this league."}</div>` +
+      uniq.slice(0, 20).map(i => `<div style="padding:4px 2px">${L.playerHTML(i)}</div>`).join(""); return; }
+  }
+  location.hash = `player=${id}`;
+}
+
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
+  setTab(b.dataset.tab);
+  if (b.dataset.tab === "trades") location.hash = "trades";
+});
+$("go-player").onclick = tracePlayerFromInput;
+$("q").addEventListener("keydown", e => { if (e.key === "Enter") tracePlayerFromInput(); });
+$("q").addEventListener("change", () => { if (nameToId.has($("q").value.trim().toLowerCase())) tracePlayerFromInput(); });
+$("go-pick").onclick = () => location.hash = `pick=${$("pk-season").value}-${$("pk-round").value}-${$("pk-team").value}`;
+const trFilter = () => location.hash = `trades=${$("tr-team").value}-${$("tr-season").value}`;
+$("tr-team").onchange = trFilter; $("tr-season").onchange = trFilter;
+window.addEventListener("hashchange", route);
+
+(async () => {
+  try {
+    const progress = m => out.innerHTML = `<div class="status">${esc(m)}</div>`;
+    const [seasons, players] = await Promise.all([crawl(LEAGUE_ID, progress), loadPlayers()]);
+    if (!seasons.length) throw new Error("League not found.");
+    L = new League(seasons, players);
+    const name = seasons.at(-1).league.name;
+    document.title = `${name} · Asset Tracer`;
+    $("title").textContent = name;
+    $("sub").textContent = `Asset tracer · ${seasons[0].league.season}–${L.latest} · ${L.trades.length} trades`;
+    populate();
+    route();
+  } catch (e) {
+    out.innerHTML = `<div class="status err">Couldn't load the league: ${esc(e.message)}</div>`;
+    $("sub").textContent = "";
+  }
+})();
+</script>
+</body>
+</html>

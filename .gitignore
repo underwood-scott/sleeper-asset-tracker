@@ -1,0 +1,4 @@
+.sleeper_cache/
+__pycache__/
+*.csv
+.DS_Store
